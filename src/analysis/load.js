@@ -109,6 +109,93 @@ export function weeklySeries(activities, endMs = Date.now()) {
   return out;
 }
 
+/*
+ * Mileage bucketed by week / month / year, with a rolling average that
+ * adapts to the granularity (4 periods for weeks, 3 for months, none for
+ * years — a rolling mean of a handful of yearly totals is noise). Weeks are
+ * Monday-aligned to match weeklySeries. Each entry carries startMs so the
+ * chart can format axis labels without knowing about day indices.
+ */
+const ROLL_WINDOW = { week: 4, month: 3, year: 1 };
+
+function periodKeyOf(date, gran) {
+  if (gran === 'year') return date.getFullYear();
+  if (gran === 'month') return date.getFullYear() * 12 + date.getMonth();
+  const di = dayIndex(date.getTime());
+  return di - ((((di + 3) % 7) + 7) % 7); // Monday-aligned day index
+}
+
+function periodStartOfKey(key, gran) {
+  if (gran === 'year') return new Date(key, 0, 1).getTime();
+  if (gran === 'month') return new Date(Math.floor(key / 12), key % 12, 1).getTime();
+  return dayIndexToDate(key).getTime();
+}
+
+export function mileageSeries(activities, gran = 'week', endMs = Date.now()) {
+  const loads = dailyLoads(activities);
+  if (loads.size === 0) return [];
+  const buckets = new Map();
+  for (const [day, m] of loads) {
+    const key = periodKeyOf(dayIndexToDate(day), gran);
+    buckets.set(key, (buckets.get(key) ?? 0) + m);
+  }
+  const step = gran === 'week' ? 7 : 1;
+  const first = Math.min(...buckets.keys());
+  const last = Math.max(periodKeyOf(new Date(endMs), gran), Math.max(...buckets.keys()));
+  const out = [];
+  for (let key = first; key <= last; key += step) {
+    out.push({ startMs: periodStartOfKey(key, gran), meters: buckets.get(key) ?? 0, avg: null });
+  }
+  const win = ROLL_WINDOW[gran] ?? 1;
+  if (gran !== 'year') {
+    for (let i = 0; i < out.length; i++) {
+      let sum = 0, cnt = 0;
+      for (let k = 0; k < win && i - k >= 0; k++) {
+        sum += out[i - k].meters;
+        cnt++;
+      }
+      out[i].avg = cnt > 0 ? sum / cnt : null;
+    }
+  }
+  return out;
+}
+
+/** Start of a named period, local time. null = all-time (no lower bound). */
+export function periodStartMs(period, now = Date.now()) {
+  const d = new Date(now);
+  if (period === 'week') {
+    const monday = (d.getDay() + 6) % 7;
+    return new Date(d.getFullYear(), d.getMonth(), d.getDate() - monday).getTime();
+  }
+  if (period === 'month') return new Date(d.getFullYear(), d.getMonth(), 1).getTime();
+  if (period === 'year') return new Date(d.getFullYear(), 0, 1).getTime();
+  return null;
+}
+
+/** Aggregate totals over a period, for the dashboard summary strip. */
+export function periodSummary(activities, period, now = Date.now()) {
+  const start = periodStartMs(period, now);
+  let runs = 0, meters = 0, movingSec = 0, movingDist = 0, elevGain = 0;
+  for (const a of activities) {
+    if (a.startTime == null) continue;
+    if (start != null && a.startTime < start) continue;
+    runs++;
+    meters += a.distance;
+    if (a.movingTime) {
+      movingSec += a.movingTime;
+      movingDist += a.distance;
+    }
+    if (a.elevGain) elevGain += a.elevGain;
+  }
+  return {
+    runs,
+    meters,
+    movingSec,
+    elevGain,
+    avgSpeed: movingSec > 0 ? movingDist / movingSec : null,
+  };
+}
+
 /**
  * Pace-at-effort: for each activity with an HR profile, the grade-adjusted
  * speed accumulated in the given HR band. Only activities with >= 10 min in

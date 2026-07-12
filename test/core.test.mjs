@@ -4,7 +4,15 @@ import { parseGPX } from '../src/gpx/parse.js';
 import { deriveActivity, gradeFactor, hrProfile } from '../src/gpx/derive.js';
 import { detectSegments, assignZones, classifyActivity } from '../src/analysis/segments.js';
 import { bestEfforts } from '../src/analysis/efforts.js';
-import { acwrSeries, weeklySeries, paceAtEffort, dayIndex } from '../src/analysis/load.js';
+import {
+  acwrSeries,
+  weeklySeries,
+  mileageSeries,
+  periodSummary,
+  periodStartMs,
+  paceAtEffort,
+  dayIndex,
+} from '../src/analysis/load.js';
 import {
   parseCSV,
   parseDuration,
@@ -262,6 +270,68 @@ test('weekly series: rolling 4-week average, weeks are Monday-based', () => {
   const sundayAct = [{ id: 's', startTime: monday + 6 * 86400000, distance: 5000 }];
   const s2 = weeklySeries(sundayAct, monday + 6 * 86400000);
   assert.equal(s2.length, 1);
+});
+
+test('mileageSeries buckets by month and year with adaptive rolling avg', () => {
+  const at = (y, m, d) => new Date(y, m, d, 12).getTime();
+  const acts = [
+    { id: '1', startTime: at(2026, 0, 5), distance: 10000 }, // Jan
+    { id: '2', startTime: at(2026, 0, 20), distance: 20000 }, // Jan
+    { id: '3', startTime: at(2026, 1, 3), distance: 30000 }, // Feb
+    { id: '4', startTime: at(2026, 2, 15), distance: 40000 }, // Mar
+  ];
+  const months = mileageSeries(acts, 'month', at(2026, 2, 20));
+  assert.equal(months.length, 3); // Jan, Feb, Mar (continuous)
+  assert.equal(months[0].meters, 30000);
+  assert.equal(months[1].meters, 30000);
+  assert.equal(months[2].meters, 40000);
+  // 3-month rolling average at March = (30+30+40)/3 = 33.33k
+  assert.ok(Math.abs(months[2].avg - 100000 / 3) < 1);
+
+  const years = mileageSeries(acts, 'year', at(2026, 2, 20));
+  assert.equal(years.length, 1);
+  assert.equal(years[0].meters, 100000);
+  assert.equal(years[0].avg, null); // no rolling line for years
+});
+
+test('mileageSeries fills empty periods with zero bars', () => {
+  const at = (y, m, d) => new Date(y, m, d, 12).getTime();
+  const acts = [
+    { id: '1', startTime: at(2026, 0, 10), distance: 10000 }, // Jan
+    { id: '2', startTime: at(2026, 3, 10), distance: 10000 }, // Apr (Feb, Mar empty)
+  ];
+  const months = mileageSeries(acts, 'month', at(2026, 3, 15));
+  assert.equal(months.length, 4);
+  assert.deepEqual(months.map((m) => m.meters), [10000, 0, 0, 10000]);
+});
+
+test('periodSummary respects the selected window', () => {
+  const now = new Date(2026, 6, 15, 12).getTime(); // Jul 15 2026
+  const acts = [
+    { id: 'a', startTime: new Date(2026, 6, 14, 7).getTime(), distance: 10000, movingTime: 3000, elevGain: 50 },
+    { id: 'b', startTime: new Date(2026, 5, 20, 7).getTime(), distance: 8000, movingTime: 2400, elevGain: null },
+    { id: 'c', startTime: new Date(2025, 11, 1, 7).getTime(), distance: 5000, movingTime: 1500, elevGain: 20 },
+  ];
+  const thisMonth = periodSummary(acts, 'month', now);
+  assert.equal(thisMonth.runs, 1); // only Jul 14
+  assert.equal(thisMonth.meters, 10000);
+  assert.equal(thisMonth.elevGain, 50);
+
+  const thisYear = periodSummary(acts, 'year', now);
+  assert.equal(thisYear.runs, 2); // Jul + Jun, not last Dec
+  assert.equal(thisYear.meters, 18000);
+
+  const all = periodSummary(acts, 'all', now);
+  assert.equal(all.runs, 3);
+  assert.ok(Math.abs(all.avgSpeed - 23000 / 6900) < 1e-9);
+});
+
+test('periodStartMs boundaries land on local midnight', () => {
+  const now = new Date(2026, 6, 15, 15, 30).getTime(); // Wed Jul 15
+  assert.equal(periodStartMs('month', now), new Date(2026, 6, 1).getTime());
+  assert.equal(periodStartMs('year', now), new Date(2026, 0, 1).getTime());
+  assert.equal(periodStartMs('week', now), new Date(2026, 6, 13).getTime()); // Monday
+  assert.equal(periodStartMs('all', now), null);
 });
 
 test('pace-at-effort uses hr profile buckets and finds improvement', () => {

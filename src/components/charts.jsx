@@ -15,54 +15,82 @@ const CW = 640;
 const CH = 190;
 const PAD = { l: 40, r: 10, t: 10, b: 24 };
 
-function monthLabel(dayIdx) {
-  return dayIndexToDate(dayIdx).toLocaleDateString(undefined, { month: 'short' });
+// Axis labels differ per granularity: weeks label the first week of each
+// month; months label each month (year shown at January); years label each bar.
+function mileageLabels(series, gran) {
+  const out = [];
+  let lastMonth = null;
+  series.forEach((s, i) => {
+    const d = new Date(s.startMs);
+    let text = null;
+    if (gran === 'year') {
+      text = String(d.getFullYear());
+    } else if (gran === 'month') {
+      text =
+        d.getMonth() === 0
+          ? String(d.getFullYear())
+          : d.toLocaleDateString(undefined, { month: 'short' });
+    } else {
+      const m = d.toLocaleDateString(undefined, { month: 'short' });
+      if (m !== lastMonth) {
+        text = m;
+        lastMonth = m;
+      }
+    }
+    if (text) out.push({ i, text });
+  });
+  const maxLabels = 13;
+  return out.length > maxLabels
+    ? out.filter((_, k) => k % Math.ceil(out.length / maxLabels) === 0)
+    : out;
 }
 
-export function WeeklyChart({ series, units }) {
+function periodTitle(startMs, gran, units) {
+  const d = new Date(startMs);
+  const u = distUnit(units);
+  if (gran === 'year') return `${d.getFullYear()}`;
+  if (gran === 'month')
+    return d.toLocaleDateString(undefined, { month: 'short', year: 'numeric' });
+  return `week of ${d.toLocaleDateString()}`;
+}
+
+export function MileageChart({ series, units, granularity = 'week' }) {
   if (series.length === 0) return null;
   const w = CW - PAD.l - PAD.r;
   const h = CH - PAD.t - PAD.b;
-  const max = Math.max(...series.map((s) => Math.max(s.meters, s.avg4 ?? 0)), 1);
-  const bw = Math.min(26, (w / series.length) * 0.72);
+  const max = Math.max(...series.map((s) => Math.max(s.meters, s.avg ?? 0)), 1);
+  const bw = Math.min(granularity === 'year' ? 44 : 26, (w / series.length) * 0.72);
   const x = (i) => PAD.l + (w * (i + 0.5)) / series.length;
   const y = (m) => PAD.t + h * (1 - m / max);
-  const avgPath = series
-    .map((s, i) => `${i === 0 ? 'M' : 'L'}${x(i).toFixed(1)},${y(s.avg4 ?? 0).toFixed(1)}`)
-    .join(' ');
+  const hasAvg = series.some((s) => s.avg != null);
+  const avgPath = hasAvg
+    ? series
+        .map((s, i) => `${i === 0 ? 'M' : 'L'}${x(i).toFixed(1)},${y(s.avg ?? s.meters).toFixed(1)}`)
+        .join(' ')
+    : null;
   const maxLbl = Math.round(metersToUnit(max, units));
-  // month labels where the month changes
-  const labels = [];
-  let lastMonth = null;
-  series.forEach((s, i) => {
-    const m = monthLabel(s.weekStart);
-    if (m !== lastMonth) {
-      labels.push({ i, m });
-      lastMonth = m;
-    }
-  });
-  const thinned = labels.length > 8 ? labels.filter((_, k) => k % 2 === 0) : labels;
+  const labels = mileageLabels(series, granularity);
 
   return (
-    <svg className="chart-svg" viewBox={`0 0 ${CW} ${CH}`} role="img" aria-label={`Weekly mileage, peak ${maxLbl} ${distUnit(units)}`}>
+    <svg className="chart-svg" viewBox={`0 0 ${CW} ${CH}`} role="img" aria-label={`${granularity} mileage, peak ${maxLbl} ${distUnit(units)}`}>
       <text x={PAD.l - 6} y={PAD.t + 8} textAnchor="end" fill="var(--faint)" fontSize="10" fontFamily="var(--mono)">{maxLbl}</text>
       <text x={PAD.l - 6} y={PAD.t + h} textAnchor="end" fill="var(--faint)" fontSize="10" fontFamily="var(--mono)">0</text>
       <line x1={PAD.l} y1={PAD.t + h} x2={CW - PAD.r} y2={PAD.t + h} stroke="var(--line-strong)" />
       {series.map((s, i) => (
         <rect
-          key={s.weekStart}
+          key={s.startMs}
           x={x(i) - bw / 2}
           y={y(s.meters)}
           width={bw}
           height={Math.max(0, PAD.t + h - y(s.meters))}
           fill="var(--z2)"
         >
-          <title>{`week of ${dayIndexToDate(s.weekStart).toLocaleDateString()}: ${metersToUnit(s.meters, units).toFixed(1)} ${distUnit(units)}`}</title>
+          <title>{`${periodTitle(s.startMs, granularity, units)}: ${metersToUnit(s.meters, units).toFixed(1)} ${distUnit(units)}`}</title>
         </rect>
       ))}
-      <path d={avgPath} fill="none" stroke="var(--accent)" strokeWidth="1.8" />
-      {thinned.map(({ i, m }) => (
-        <text key={i} x={x(i)} y={CH - 8} textAnchor="middle" fill="var(--faint)" fontSize="10">{m}</text>
+      {avgPath && <path d={avgPath} fill="none" stroke="var(--accent)" strokeWidth="1.8" />}
+      {labels.map(({ i, text }) => (
+        <text key={i} x={x(i)} y={CH - 8} textAnchor="middle" fill="var(--faint)" fontSize="10">{text}</text>
       ))}
     </svg>
   );
@@ -84,7 +112,7 @@ export function AcwrChart({ series }) {
   const labels = [];
   let lastMonth = null;
   for (const p of series) {
-    const m = monthLabel(p.day);
+    const m = dayIndexToDate(p.day).toLocaleDateString(undefined, { month: 'short' });
     if (m !== lastMonth) {
       labels.push({ day: p.day, m });
       lastMonth = m;
