@@ -58,7 +58,13 @@ button { font: inherit; }
   display: flex;
   align-items: center;
   gap: 16px;
+  /* Respect the iOS notch/Dynamic Island: fill the status-bar strip with the
+     header background and push nav content below the camera. env() is 0 on
+     devices without a safe area, so desktop is unaffected. */
   padding: 0 16px;
+  padding-top: env(safe-area-inset-top);
+  padding-right: calc(16px + env(safe-area-inset-right));
+  padding-left: calc(16px + env(safe-area-inset-left));
   border-bottom: 1px solid var(--line);
   background: var(--panel);
   position: sticky;
@@ -98,7 +104,11 @@ main {
   width: 100%;
   max-width: 1080px;
   margin: 0 auto;
+  /* Keep content clear of the home indicator and landscape notch edges. */
   padding: 16px 12px 64px;
+  padding-left: calc(12px + env(safe-area-inset-left));
+  padding-right: calc(12px + env(safe-area-inset-right));
+  padding-bottom: calc(64px + env(safe-area-inset-bottom));
 }
 
 /* ---------- primitives ---------- */
