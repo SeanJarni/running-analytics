@@ -29,6 +29,36 @@ export const CSV_TEMPLATE =
 const TYPES = ['easy', 'long', 'tempo', 'intervals', 'race'];
 const MI = 1609.344;
 
+/** The exact header row the parser expects. Single source of truth. */
+export const CSV_HEADER = CSV_COLUMNS.join(',');
+
+/*
+ * Portable, model-agnostic instructions for turning screenshots of run data
+ * (Nike Run Club, Strava, a treadmill console, anything) into a CSV this app
+ * imports. Written to work in any AI chat — ChatGPT, Gemini, Claude — so the
+ * format stays identical no matter who screenshots what. Built from
+ * CSV_COLUMNS so it can never drift from the real parser.
+ */
+export const AI_CONVERTER_PROMPT = `You convert screenshots of running activities (Nike Run Club, Strava, treadmill consoles, etc.) into CSV for a running-log app called RUNLOG.
+
+Output ONLY a CSV code block — no prose before or after it. The first line must be EXACTLY:
+
+${CSV_HEADER}
+
+Then one row per run. Rules for each column:
+- date: YYYY-MM-DD. If a screenshot says "Today"/"Yesterday"/a weekday with no year, ASK me for the date instead of guessing.
+- start_time: 24-hour HH:MM if shown, otherwise leave blank.
+- distance: the number only (no unit). units: "mi" or "km" — read the app's own label, do not assume.
+- duration: total elapsed run time as m:ss or h:mm:ss (e.g. 45:30 or 1:02:15).
+- type: one of easy, long, tempo, intervals, race. If it's not obvious, use easy.
+- avg_hr: whole number of beats per minute, blank if not shown.
+- elev_gain_m: elevation gain in METERS, blank if not shown. If the app shows feet, convert (feet x 0.3048, rounded).
+- shoe: leave blank unless I tell you the shoe name.
+- notes: any free text; if the text contains a comma, wrap the whole field in "double quotes".
+- If any value is unreadable or you had to guess it, write "CHECK: <what>" in the notes column so I can verify. Never silently invent a number.
+
+A single screenshot may show a LIST of several runs — output every run you can see, one row each.`;
+
 /** RFC-4180-ish CSV: quoted fields, embedded commas/newlines, CRLF. */
 export function parseCSV(text) {
   if (text.charCodeAt(0) === 0xfeff) text = text.slice(1);

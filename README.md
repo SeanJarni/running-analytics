@@ -50,4 +50,5 @@ with red-green color blindness (details in ASSUMPTIONS.md §18).
 
 See **ASSUMPTIONS.md** for every judgment call on messy GPX data, detection
 thresholds, and zone boundaries; **LIMITATIONS.md** for what this app gets
-wrong or approximates.
+wrong or approximates; **NIKE-IMPORT.md** for getting runs in from apps that
+don't export GPX (screenshot → any AI chat → CSV).

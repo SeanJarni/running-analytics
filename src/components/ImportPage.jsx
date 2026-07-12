@@ -2,7 +2,7 @@ import React, { useMemo, useRef, useState } from 'react';
 import { useStore } from '../store.jsx';
 import { shoeDisplayName } from '../util/shoes.js';
 import { fmtDist, distUnit, fmtDur, fmtDate } from '../util/format.js';
-import { CSV_TEMPLATE } from '../import/manual.js';
+import { CSV_TEMPLATE, AI_CONVERTER_PROMPT } from '../import/manual.js';
 import LogRunModal from './LogRunModal.jsx';
 import { Modal } from './ui.jsx';
 
@@ -14,6 +14,74 @@ function downloadTemplate() {
   a.download = 'runlog-template.csv';
   a.click();
   URL.revokeObjectURL(url);
+}
+
+/**
+ * Screenshot → any-AI → CSV path (for apps like Nike Run Club that don't
+ * export GPX). The prompt is copyable so the format stays identical no
+ * matter whose AI produces it.
+ */
+function ScreenshotHelp() {
+  const [copied, setCopied] = useState(false);
+  const taRef = useRef(null);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(AI_CONVERTER_PROMPT);
+    } catch {
+      // clipboard blocked (e.g. insecure context): fall back to selecting it
+      taRef.current?.select();
+      try { document.execCommand('copy'); } catch { /* user can copy manually */ }
+    }
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
+  return (
+    <details className="panel">
+      <summary style={{ cursor: 'pointer', fontWeight: 600 }}>
+        No GPX export? Turn screenshots into runs with any AI
+      </summary>
+      <p className="small dim" style={{ marginTop: 10 }}>
+        Some apps (Nike Run Club) won't export GPX. Screenshot your run — or a
+        whole list of runs — paste the instructions below into any AI chat
+        (ChatGPT, Gemini, Claude), attach the screenshot, and it returns a CSV
+        you save and drop above. Anyone can use the same instructions to get the
+        same format.
+      </p>
+      <div className="row" style={{ margin: '4px 0 6px' }}>
+        <button className="btn primary" onClick={copy}>
+          {copied ? 'Copied ✓' : 'Copy AI instructions'}
+        </button>
+        <span className="tiny faint">paste into your AI chat, then attach a screenshot</span>
+      </div>
+      <textarea
+        ref={taRef}
+        readOnly
+        value={AI_CONVERTER_PROMPT}
+        rows={8}
+        aria-label="AI converter instructions"
+        onFocus={(e) => e.target.select()}
+        style={{
+          width: '100%',
+          background: 'var(--bg)',
+          border: '1px solid var(--line-strong)',
+          color: 'var(--dim)',
+          borderRadius: 3,
+          padding: '8px',
+          font: 'inherit',
+          fontFamily: 'var(--mono)',
+          fontSize: 11,
+          lineHeight: 1.5,
+          resize: 'vertical',
+        }}
+      />
+      <p className="tiny faint" style={{ margin: '8px 0 0' }}>
+        These become summary runs: they count toward shoe mileage and training
+        load, but a screenshot has no GPS track, so there's no pace ribbon or
+        splits. Double-check the numbers — anything the AI flags with "CHECK:"
+        lands in that run's notes.
+      </p>
+    </details>
+  );
 }
 
 /**
@@ -214,6 +282,8 @@ export default function ImportPage() {
           ribbon needs a GPX track.
         </p>
       </div>
+
+      <ScreenshotHelp />
 
       {result && (
         <div className="panel" style={{ marginTop: 12 }}>

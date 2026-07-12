@@ -12,6 +12,8 @@ import {
   buildManualActivity,
   matchShoe,
   CSV_TEMPLATE,
+  CSV_HEADER,
+  AI_CONVERTER_PROMPT,
 } from '../src/import/manual.js';
 import { steadyRun, intervalRun, tempoRun, pausedRun, genTrack, toGPX } from './fixtures.mjs';
 
@@ -369,6 +371,24 @@ test('shoe matching by nickname or brand+model, case-insensitive', () => {
   assert.equal(matchShoe('RACERS', shoes)?.id, 'b');
   assert.equal(matchShoe('hoka clifton', shoes), null);
   assert.equal(matchShoe(null, shoes), null);
+});
+
+test('AI converter prompt embeds the exact parser header (no drift)', () => {
+  // The whole "same output for anyone" guarantee rests on this: the prompt
+  // must carry the literal header the parser matches on.
+  assert.ok(AI_CONVERTER_PROMPT.includes(CSV_HEADER));
+  assert.equal(
+    CSV_HEADER,
+    'date,start_time,distance,units,duration,type,avg_hr,elev_gain_m,shoe,notes'
+  );
+  // A CSV the prompt tells the AI to produce must actually parse.
+  const sample =
+    CSV_HEADER +
+    '\n2026-05-01,06:30,5,mi,42:00,easy,145,60,,"Read from a screenshot"\n';
+  const { runs, errors } = csvToRuns(sample);
+  assert.deepEqual(errors, []);
+  assert.equal(runs.length, 1);
+  assert.equal(runs[0].avgHr, 145);
 });
 
 test('dayIndex is stable across a day boundary', () => {
