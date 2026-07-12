@@ -110,6 +110,25 @@ ambiguous. Numbered so LIMITATIONS.md can refer back.
 27. **Bulk import processes one file per macrotask** with a progress bar —
     hundreds of files never lock the UI thread.
 
+## CSV template & manual entry
+
+30. **Summary-only runs.** CSV rows and in-app logged runs have no GPS
+    track: they count fully toward shoe mileage, weekly load, and ACWR, but
+    produce no ribbon, splits, best efforts, or pace-at-effort points.
+31. **CSV columns are matched by header name**, case-insensitive and
+    order-free, so users can reorder or add their own columns. `date` and
+    `distance` are the only required fields.
+32. **A missing start_time defaults to 12:00 local** — midday keeps the run
+    on its intended calendar day in any timezone.
+33. **Unknown `type` values fall back to easy** (with the row still
+    imported); a `shoe` name that matches no shoe (by nickname or
+    "brand model", case-insensitive) imports the run unassigned and warns.
+34. **Dedupe applies to CSV rows too** (same 60 s / 2% rule), so logging a
+    treadmill run and later importing its GPX won't double-count — whichever
+    arrives second is skipped.
+35. **In-app "Log a run" skips dedupe** — an explicit form submission is
+    taken at its word.
+
 ## Shoes (§4)
 
 28. Mileage accrues only from assigned activities; unassigned runs are

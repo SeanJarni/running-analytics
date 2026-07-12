@@ -2,7 +2,19 @@ import React, { useMemo, useRef, useState } from 'react';
 import { useStore } from '../store.jsx';
 import { shoeDisplayName } from '../util/shoes.js';
 import { fmtDist, distUnit, fmtDur, fmtDate } from '../util/format.js';
+import { CSV_TEMPLATE } from '../import/manual.js';
+import LogRunModal from './LogRunModal.jsx';
 import { Modal } from './ui.jsx';
+
+function downloadTemplate() {
+  const blob = new Blob([CSV_TEMPLATE], { type: 'text/csv' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'runlog-template.csv';
+  a.click();
+  URL.revokeObjectURL(url);
+}
 
 /**
  * Post-import shoe prompt (§5): one dialog for the whole batch, defaulting
@@ -99,16 +111,18 @@ export default function ImportPage() {
   const [progress, setProgress] = useState(null); // {done, total}
   const [result, setResult] = useState(null);
   const [assigning, setAssigning] = useState(null);
+  const [logging, setLogging] = useState(false);
+  const [loggedFlash, setLoggedFlash] = useState(false);
   const inputRef = useRef(null);
   const busy = progress !== null && result === null;
 
   const run = async (fileList) => {
     const files = Array.from(fileList).filter((f) =>
-      f.name.toLowerCase().endsWith('.gpx')
+      /\.(gpx|csv)$/i.test(f.name)
     );
     const skippedNonGpx = fileList.length - files.length;
     if (files.length === 0) {
-      setResult({ imported: [], duplicates: [], failures: [], skippedNonGpx });
+      setResult({ imported: [], duplicates: [], failures: [], warnings: [], skippedNonGpx });
       return;
     }
     setResult(null);
@@ -118,7 +132,9 @@ export default function ImportPage() {
     );
     setResult({ ...res, skippedNonGpx });
     setProgress(null);
-    if (res.imported.length > 0) setAssigning(res.imported);
+    // CSV rows may arrive with a shoe already matched — only prompt for the rest.
+    const needShoe = res.imported.filter((a) => !a.shoeId);
+    if (needShoe.length > 0) setAssigning(needShoe);
   };
 
   const onDrop = (e) => {
@@ -161,7 +177,7 @@ export default function ImportPage() {
           </>
         ) : (
           <>
-            <p style={{ margin: 0 }}>Drop GPX files here — or tap to pick</p>
+            <p style={{ margin: 0 }}>Drop GPX or CSV files here — or tap to pick</p>
             <p className="tiny faint" style={{ margin: '6px 0 0' }}>
               Bulk exports welcome. Re-importing a file is a no-op, not a double-count.
             </p>
@@ -170,7 +186,7 @@ export default function ImportPage() {
         <input
           ref={inputRef}
           type="file"
-          accept=".gpx"
+          accept=".gpx,.csv,text/csv"
           multiple
           hidden
           onChange={(e) => {
@@ -178,6 +194,25 @@ export default function ImportPage() {
             e.target.value = '';
           }}
         />
+      </div>
+
+      <div className="panel" style={{ marginTop: 12 }}>
+        <h2>No GPS file?</h2>
+        <div className="row">
+          <button className="btn primary" onClick={() => setLogging(true)}>
+            Log a run
+          </button>
+          <button className="btn" onClick={downloadTemplate}>
+            Download CSV template
+          </button>
+          {loggedFlash && <span className="small" style={{ color: 'var(--ok)' }}>run saved</span>}
+        </div>
+        <p className="tiny faint" style={{ margin: '8px 0 0' }}>
+          Log treadmill or watch-less runs directly, or fill the CSV template in a
+          spreadsheet (date, distance, duration, type, shoe, notes…) and drop it
+          above. These runs count toward shoe mileage and training load; the pace
+          ribbon needs a GPX track.
+        </p>
       </div>
 
       {result && (
@@ -189,9 +224,16 @@ export default function ImportPage() {
               <> · <span className="num">{result.duplicates.length}</span> duplicates skipped</>
             )}
             {result.skippedNonGpx > 0 && (
-              <> · <span className="num">{result.skippedNonGpx}</span> non-GPX ignored</>
+              <> · <span className="num">{result.skippedNonGpx}</span> unsupported files ignored</>
             )}
           </p>
+          {result.warnings?.length > 0 && (
+            <ul className="small" style={{ color: 'var(--warn)', margin: '6px 0 0', paddingLeft: 18 }}>
+              {result.warnings.map((w, i) => (
+                <li key={i}>{w}</li>
+              ))}
+            </ul>
+          )}
           {result.failures.length > 0 && (
             <>
               <p className="small" style={{ color: 'var(--danger)', margin: '8px 0 4px' }}>
@@ -216,6 +258,17 @@ export default function ImportPage() {
 
       {assigning && (
         <AssignModal imported={assigning} onDone={() => setAssigning(null)} />
+      )}
+      {logging && (
+        <LogRunModal
+          onDone={(saved) => {
+            setLogging(false);
+            if (saved) {
+              setLoggedFlash(true);
+              setTimeout(() => setLoggedFlash(false), 2500);
+            }
+          }}
+        />
       )}
     </>
   );

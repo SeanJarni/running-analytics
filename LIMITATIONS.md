@@ -62,8 +62,11 @@ Numbers in parentheses refer to ASSUMPTIONS.md.
   disk remain the source of truth — re-import is cheap and dedupe makes it
   safe). A JSON export/backup would be a sensible next feature; it was left
   out to hold the §2 scope line.
-- **GPX only.** No FIT/TCX; convert first (most watch platforms export GPX
-  directly).
+- **GPX, CSV template, or manual entry only.** No FIT/TCX; convert first
+  (most watch platforms export GPX directly). CSV/manual runs are
+  summary-only: they count toward mileage and training load but can't have
+  a pace ribbon, splits, or best efforts — that data doesn't exist without
+  a track.
 - **Timeless GPX** (3) contributes mileage but no analytics.
 - **The service worker caches the app shell, not your files** — offline
   works after the first successful load of a given deploy.

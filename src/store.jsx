@@ -15,6 +15,7 @@ import {
   detectSegments,
 } from './analysis/segments.js';
 import { bestEfforts } from './analysis/efforts.js';
+import { csvToRuns, buildManualActivity, matchShoe } from './import/manual.js';
 
 export const DEFAULT_SETTINGS = {
   units: 'mi',
@@ -49,6 +50,8 @@ function buildActivity(parsed, derived, filename, settings) {
       filename,
       name: parsed.name,
       sport: parsed.sport,
+      source: 'gpx',
+      notes: null,
       ...summary,
       segments,
       classification,
@@ -110,6 +113,7 @@ export function StoreProvider({ children }) {
       const imported = [];
       const duplicates = [];
       const failures = [];
+      const warnings = [];
       // snapshot; extended as we import so an intra-batch duplicate is caught
       let known = activities.map((a) => ({
         startTime: a.startTime,
@@ -120,22 +124,51 @@ export function StoreProvider({ children }) {
         const file = list[i];
         try {
           const text = await file.text();
-          const parsed = parseGPX(text, file.name);
-          const derived = deriveActivity(parsed.points, settings);
-          if (!derived) throw new Error('fewer than 2 usable points after cleaning');
-          if (isDuplicate(known, derived.startTime, derived.distance)) {
-            duplicates.push(file.name);
+          if (file.name.toLowerCase().endsWith('.csv')) {
+            // Filled-in template: each row becomes a summary-only run.
+            const { runs, errors } = csvToRuns(text);
+            for (const err of errors) {
+              failures.push({ file: file.name, error: err });
+            }
+            for (const run of runs) {
+              if (isDuplicate(known, run.startTime, run.distance)) {
+                duplicates.push(`${file.name} (${new Date(run.startTime).toLocaleDateString()})`);
+                continue;
+              }
+              const shoe = matchShoe(run.shoeName, shoes);
+              if (run.shoeName && !shoe) {
+                warnings.push(
+                  `${file.name}: shoe "${run.shoeName}" not found — run imported unassigned`
+                );
+              }
+              const activity = buildManualActivity(run, {
+                id: newId(),
+                source: 'csv',
+                filename: file.name,
+                shoeId: shoe?.id ?? null,
+              });
+              await dbPut('activities', activity);
+              imported.push(activity);
+              known.push({ startTime: activity.startTime, distance: activity.distance });
+            }
           } else {
-            const { activity, track } = buildActivity(
-              parsed,
-              derived,
-              file.name,
-              settings
-            );
-            await dbPut('activities', activity);
-            await dbPut('tracks', { id: activity.id, ...track });
-            imported.push(activity);
-            known.push({ startTime: activity.startTime, distance: activity.distance });
+            const parsed = parseGPX(text, file.name);
+            const derived = deriveActivity(parsed.points, settings);
+            if (!derived) throw new Error('fewer than 2 usable points after cleaning');
+            if (isDuplicate(known, derived.startTime, derived.distance)) {
+              duplicates.push(file.name);
+            } else {
+              const { activity, track } = buildActivity(
+                parsed,
+                derived,
+                file.name,
+                settings
+              );
+              await dbPut('activities', activity);
+              await dbPut('tracks', { id: activity.id, ...track });
+              imported.push(activity);
+              known.push({ startTime: activity.startTime, distance: activity.distance });
+            }
           }
         } catch (e) {
           failures.push({ file: file.name, error: e.message });
@@ -150,9 +183,31 @@ export function StoreProvider({ children }) {
           )
         );
       }
-      return { imported, duplicates, failures };
+      return { imported, duplicates, failures, warnings };
     },
-    [activities, settings]
+    [activities, settings, shoes]
+  );
+
+  /** "Log a run" form: build, persist, insert. No dedupe — explicit intent. */
+  const addManualRun = useCallback(
+    async (run) => {
+      const activity = buildManualActivity(run, {
+        id: newId(),
+        source: 'manual',
+        shoeId: run.shoeId ?? null,
+      });
+      await dbPut('activities', activity);
+      setActivities((prev) =>
+        [activity, ...prev].sort((a, b) => (b.startTime ?? 0) - (a.startTime ?? 0))
+      );
+      if (run.shoeId) {
+        const next = { ...settings, lastShoeId: run.shoeId };
+        setSettings(next);
+        await dbPut('settings', { key: 'app', value: next });
+      }
+      return activity;
+    },
+    [settings]
   );
 
   const updateActivities = useCallback(async (updated) => {
@@ -185,6 +240,16 @@ export function StoreProvider({ children }) {
       await updateActivities([
         { ...a, classificationOverride: label === a.classification ? null : label },
       ]);
+    },
+    [activities, updateActivities]
+  );
+
+  /** Shallow field update (notes, name, …) on one activity. */
+  const patchActivity = useCallback(
+    async (id, patch) => {
+      const a = activities.find((x) => x.id === id);
+      if (!a) return;
+      await updateActivities([{ ...a, ...patch }]);
     },
     [activities, updateActivities]
   );
@@ -259,6 +324,7 @@ export function StoreProvider({ children }) {
               id: a.id,
               shoeId: a.shoeId,
               classificationOverride: a.classificationOverride,
+              notes: a.notes ?? null, // user text survives reprocessing
             };
             await dbPut('activities', merged);
             await dbPut('tracks', { id: a.id, ...newTrack });
@@ -281,6 +347,8 @@ export function StoreProvider({ children }) {
       shoes,
       settings,
       importFiles,
+      addManualRun,
+      patchActivity,
       assignShoe,
       setClassification,
       deleteActivity,
@@ -296,6 +364,8 @@ export function StoreProvider({ children }) {
       shoes,
       settings,
       importFiles,
+      addManualRun,
+      patchActivity,
       assignShoe,
       setClassification,
       deleteActivity,

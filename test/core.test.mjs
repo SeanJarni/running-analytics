@@ -5,6 +5,14 @@ import { deriveActivity, gradeFactor, hrProfile } from '../src/gpx/derive.js';
 import { detectSegments, assignZones, classifyActivity } from '../src/analysis/segments.js';
 import { bestEfforts } from '../src/analysis/efforts.js';
 import { acwrSeries, weeklySeries, paceAtEffort, dayIndex } from '../src/analysis/load.js';
+import {
+  parseCSV,
+  parseDuration,
+  csvToRuns,
+  buildManualActivity,
+  matchShoe,
+  CSV_TEMPLATE,
+} from '../src/import/manual.js';
 import { steadyRun, intervalRun, tempoRun, pausedRun, genTrack, toGPX } from './fixtures.mjs';
 
 // ---------- parser ----------
@@ -272,6 +280,95 @@ test('pace-at-effort uses hr profile buckets and finds improvement', () => {
   // out-of-band request finds nothing
   const none = paceAtEffort(acts, [100, 120]);
   assert.equal(none.points.length, 0);
+});
+
+// ---------- CSV / manual entry ----------
+
+test('CSV parser handles quoted fields with commas and CRLF', () => {
+  const rows = parseCSV('a,b,c\r\n1,"hello, world","he said ""hi"""\n');
+  assert.deepEqual(rows, [
+    ['a', 'b', 'c'],
+    ['1', 'hello, world', 'he said "hi"'],
+  ]);
+});
+
+test('duration parser: minutes, m:ss, h:mm:ss, junk', () => {
+  assert.equal(parseDuration('45'), 2700);
+  assert.equal(parseDuration('45:30'), 2730);
+  assert.equal(parseDuration('1:02:15'), 3735);
+  assert.equal(parseDuration(''), null);
+  assert.equal(parseDuration('abc'), null);
+  assert.equal(parseDuration('1:2:3:4'), null);
+});
+
+test('the shipped template parses into valid runs', () => {
+  const { runs, errors } = csvToRuns(CSV_TEMPLATE);
+  assert.deepEqual(errors, []);
+  assert.equal(runs.length, 2);
+  assert.ok(Math.abs(runs[0].distance - 5.2 * 1609.344) < 1);
+  assert.equal(runs[0].movingSec, 2730);
+  assert.equal(runs[0].type, 'easy');
+  assert.equal(runs[0].avgHr, 142);
+  assert.equal(runs[0].shoeName, 'Saucony Ride 17');
+  assert.ok(runs[0].notes.includes('headwind'));
+  assert.equal(runs[1].distance, 10000); // km row
+  assert.equal(runs[1].shoeName, null);
+});
+
+test('CSV bad rows error with line numbers, good rows survive', () => {
+  const csv =
+    'date,distance,units,duration,type\n' +
+    '2026-07-01,5,mi,40:00,easy\n' +
+    'not-a-date,5,mi,40:00,easy\n' +
+    '2026-07-03,-2,mi,40:00,easy\n' +
+    '2026-07-04,5,furlongs,40:00,easy\n' +
+    '2026-07-05,5,mi,40:xx,easy\n' +
+    '2026-07-06,5,mi,,unknown-type\n';
+  const { runs, errors } = csvToRuns(csv);
+  assert.equal(runs.length, 2);
+  assert.equal(errors.length, 4);
+  assert.ok(errors[0].includes('line 3'));
+  assert.equal(runs[1].type, 'easy'); // unknown type defaults
+  assert.equal(runs[1].movingSec, null); // empty duration allowed
+});
+
+test('CSV without a template header is rejected with guidance', () => {
+  const { runs, errors } = csvToRuns('foo,bar\n1,2\n');
+  assert.equal(runs.length, 0);
+  assert.ok(errors[0].includes('template'));
+});
+
+test('manual activity: sane summary, no track artifacts', () => {
+  const a = buildManualActivity(
+    {
+      startTime: Date.parse('2026-07-01T12:00:00Z'),
+      distance: 8046.72, // 5 mi
+      movingSec: 2400,
+      type: 'tempo',
+      avgHr: 155,
+      elevGain: null,
+      notes: 'treadmill',
+    },
+    { id: 'x1', source: 'manual', shoeId: 'shoe1' }
+  );
+  assert.equal(a.classification, 'tempo');
+  assert.ok(Math.abs(a.avgSpeed - 8046.72 / 2400) < 1e-9);
+  assert.equal(a.segments.length, 0);
+  assert.deepEqual(a.bests, {});
+  assert.equal(a.hrProfile, null);
+  assert.equal(a.shoeId, 'shoe1');
+  assert.equal(a.notes, 'treadmill');
+});
+
+test('shoe matching by nickname or brand+model, case-insensitive', () => {
+  const shoes = [
+    { id: 'a', brand: 'Saucony', model: 'Ride 17', nickname: '' },
+    { id: 'b', brand: 'Nike', model: 'Vaporfly 3', nickname: 'racers' },
+  ];
+  assert.equal(matchShoe('saucony ride 17', shoes)?.id, 'a');
+  assert.equal(matchShoe('RACERS', shoes)?.id, 'b');
+  assert.equal(matchShoe('hoka clifton', shoes), null);
+  assert.equal(matchShoe(null, shoes), null);
 });
 
 test('dayIndex is stable across a day boundary', () => {

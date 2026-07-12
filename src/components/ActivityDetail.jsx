@@ -13,6 +13,49 @@ import {
   MI,
 } from '../util/format.js';
 
+/** Free-text comments on any run; saved on blur. Keyed by activity id. */
+function NotesPanel({ activity }) {
+  const { patchActivity } = useStore();
+  const [text, setText] = useState(activity.notes ?? '');
+  const [saved, setSaved] = useState(false);
+
+  const save = async () => {
+    const trimmed = text.trim() || null;
+    if (trimmed === (activity.notes ?? null)) return;
+    await patchActivity(activity.id, { notes: trimmed });
+    setSaved(true);
+    setTimeout(() => setSaved(false), 2000);
+  };
+
+  return (
+    <section className="panel">
+      <div className="spread">
+        <h2>Notes</h2>
+        {saved && <span className="tiny" style={{ color: 'var(--ok)' }}>saved</span>}
+      </div>
+      <textarea
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        onBlur={save}
+        rows={3}
+        placeholder="How it felt, weather, niggles, who you ran with…"
+        aria-label="Run notes"
+        style={{
+          width: '100%',
+          background: 'var(--bg)',
+          border: '1px solid var(--line-strong)',
+          color: 'var(--text)',
+          borderRadius: 3,
+          padding: '6px 8px',
+          font: 'inherit',
+          fontSize: 13,
+          resize: 'vertical',
+        }}
+      />
+    </section>
+  );
+}
+
 export default function ActivityDetail({ id }) {
   const {
     activities,
@@ -30,6 +73,7 @@ export default function ActivityDetail({ id }) {
   if (!a) return <p className="dim">Run not found. <a href="#/activities">Back to activities</a></p>;
 
   const label = a.classificationOverride ?? a.classification;
+  const hasTrack = (a.segments?.length ?? 0) > 0;
   const splits = splitUnits === 'km' ? a.splitsKm : a.splitsMi;
   const fullSplits = splits.filter((s) => !s.partial);
   const fastest = fullSplits.length
@@ -94,6 +138,19 @@ export default function ActivityDetail({ id }) {
         )}
       </div>
 
+      <NotesPanel key={a.id} activity={a} />
+
+      {!hasTrack && (
+        <section className="panel">
+          <p className="dim small" style={{ margin: 0 }}>
+            {a.source === 'csv' ? 'Imported from a CSV template' : 'Logged manually'} —
+            no GPS track, so there's no pace ribbon or splits. This run still counts
+            toward shoe mileage and training load.
+          </p>
+        </section>
+      )}
+
+      {hasTrack && (
       <section className="panel">
         <div className="spread">
           <h2>Pace ribbon</h2>
@@ -117,7 +174,9 @@ export default function ActivityDetail({ id }) {
         <PaceRibbon segments={a.segments} xMode={xMode} units={units} />
         <ZoneLegend />
       </section>
+      )}
 
+      {hasTrack && (
       <section className="panel">
         <div className="spread">
           <h2>Splits</h2>
@@ -180,6 +239,7 @@ export default function ActivityDetail({ id }) {
           </table>
         )}
       </section>
+      )}
 
       <div className="spread small dim" style={{ padding: '0 2px' }}>
         <span className="tiny faint">
