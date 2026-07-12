@@ -7,11 +7,13 @@
  *  - Everything else (hashed, immutable Vite assets): cache-first, populated
  *    on first fetch.
  */
-const CACHE = 'runlog-v2';
+const CACHE = 'runlog-v3';
 
 self.addEventListener('install', (e) => {
   e.waitUntil(
-    caches.open(CACHE).then((c) => c.addAll(['./', './manifest.webmanifest', './icon.svg']))
+    caches.open(CACHE).then((c) =>
+      c.addAll(['./', './manifest.webmanifest', './icon.svg', './apple-touch-icon.png'])
+    )
   );
   self.skipWaiting();
 });
